@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Сканер штрихкодов</title>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<style>
+  body { font-family: sans-serif; background: #111; color: #fff; margin: 0; padding: 16px; text-align: center; }
+  #reader { width: 100%; max-width: 380px; margin: 10px auto; }
+  button { padding: 12px 20px; font-size: 16px; border-radius: 8px; border: none; background: #c82424; color: #fff; margin: 8px; cursor: pointer; }
+  button.secondary { background: #444; }
+  #status { margin-top: 12px; font-size: 15px; color: #ffd54f; }
+</style>
+</head>
+<body>
+<h3>Наведите камеру на штрихкод</h3>
+<div id="reader"></div>
+<div id="status">Нажмите «Начать сканирование» и разрешите доступ к камере</div>
+<button id="startBtn">Начать сканирование</button>
+<button id="cancelBtn" class="secondary">Отмена</button>
+
+<script>
+function sendToThunkable(msg) {
+  try {
+    if (window.ThunkableWebviewerExtension && typeof window.ThunkableWebviewerExtension.postMessage === 'function') {
+      window.ThunkableWebviewerExtension.postMessage(msg);
+    } else {
+      window.parent.postMessage(msg, '*');
+    }
+  } catch (e) {}
+}
+
+let qrScanner = null;
+let processing = false;
+
+function startScanner() {
+  if (processing) return;
+  document.getElementById('status').innerText = 'Запуск камеры...';
+  if (!qrScanner) {
+    qrScanner = new Html5Qrcode("reader", { verbose: false });
+  }
+  qrScanner.start(
+    { facingMode: "environment" },
+    { fps: 10, qrbox: { width: 280, height: 180 } },
+    onScanSuccess,
+    () => {}
+  ).then(() => {
+    document.getElementById('status').innerText = 'Наведите камеру на штрихкод...';
+  }).catch(err => {
+    document.getElementById('status').innerText = 'Ошибка камеры: ' + err;
+  });
+}
+
+function stopScanner() {
+  if (qrScanner) {
+    try { qrScanner.stop(); } catch(e) {}
+  }
+}
+
+async function onScanSuccess(decodedText) {
+  if (processing) return;
+  processing = true;
+  stopScanner();
+  const statusEl = document.getElementById('status');
+  statusEl.innerText = 'Код найден: ' + decodedText + '. Ищем товар...';
+  try {
+    const res = await fetch('https://world.openfoodfacts.org/api/v2/product/' + encodeURIComponent(decodedText) + '.json');
+    const json = await res.json();
+    let productName = 'Товар не найден в базе';
+    let allergens = 'нет данных';
+    let found = '0';
+    if (json && json.status === 1 && json.product) {
+      found = '1';
+      const p = json.product;
+      productName = p.product_name_ru || p.product_name || 'Без названия';
+      const tags = (p.allergens_tags || []).map(t => t.replace(/^en:/, ''));
+      allergens = tags.length ? tags.join(',') : 'не указаны';
+    }
+    const resultString = decodedText + '|' + found + '|' + productName + '|' + allergens;
+    statusEl.innerText = 'Готово! Возвращаем в приложение...';
+    sendToThunkable(resultString);
+  } catch (e) {
+    const resultString = decodedText + '|0|Ошибка сети|нет данных';
+    statusEl.innerText = 'Ошибка запроса: ' + e.message;
+    sendToThunkable(resultString);
+  }
+}
+
+document.getElementById('startBtn').addEventListener('click', startScanner);
+document.getElementById('cancelBtn').addEventListener('click', () => {
+  stopScanner();
+  sendToThunkable('CANCEL');
+});
+</script>
+</body>
+</html>
