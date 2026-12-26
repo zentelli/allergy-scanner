@@ -1,78 +1,4 @@
-<!DOCTYPE html>
-<html lang="ru">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Сканер штрихкодов</title>
-<script src="https://thunkable.github.io/webviewer-extension/thunkableWebviewerExtension.js"></script>
-<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
-<style>
-  body { font-family: sans-serif; background: #111; color: #fff; margin: 0; padding: 12px; text-align: center; }
-  #reader { width: 100%; margin: 8px auto; }
-  button { padding: 12px 18px; font-size: 15px; border-radius: 8px; border: none; background: #c82424; color: #fff; margin: 6px; cursor: pointer; }
-  button.secondary { background: #444; }
-  #status { margin-top: 10px; font-size: 14px; color: #ffd54f; }
-</style>
-</head>
-<body>
-<h3>Наведите камеру на штрихкод</h3>
-<div id="reader"></div>
-<div id="status">Нажмите «Начать сканирование» и разрешите доступ к камере</div>
-<button id="startBtn">Начать сканирование</button>
-<button id="cancelBtn" class="secondary">Отмена</button>
-
-<script>
-function sendToThunkable(msg) {
-  try {
-    if (window.ThunkableWebviewerExtension && typeof window.ThunkableWebviewerExtension.postMessage === 'function') {
-      window.ThunkableWebviewerExtension.postMessage(msg);
-    } else {
-      window.parent.postMessage(msg, '*');
-    }
-  } catch (e) {}
-}
-
-let qrScanner = null;
-let processing = false;
-
-function startScanner() {
-  if (processing) return;
-  const statusEl = document.getElementById('status');
-  statusEl.innerText = 'Запуск камеры...';
-
-  if (!qrScanner) {
-    qrScanner = new Html5Qrcode("reader", {
-      formatsToSupport: [
-        Html5QrcodeSupportedFormats.EAN_13,
-        Html5QrcodeSupportedFormats.EAN_8,
-        Html5QrcodeSupportedFormats.UPC_A,
-        Html5QrcodeSupportedFormats.UPC_E,
-        Html5QrcodeSupportedFormats.CODE_128,
-        Html5QrcodeSupportedFormats.CODE_39,
-        Html5QrcodeSupportedFormats.QR_CODE
-      ],
-      experimentalFeatures: {
-        useBarCodeDetectorIfSupported: true
-      },
-      verbose: false
-    });
-  }
-
-  qrScanner.start(
-    { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 } },
-    {
-      fps: 15,
-      qrbox: function(viewfinderWidth, viewfinderHeight) {
-        return {
-          width: Math.floor(viewfinderWidth * 0.9),
-          height: Math.floor(viewfinderHeight * 0.5)
-        };
-      }
-    },
-    onScanSuccess,
-    () => {}
-  ).then(() => {
-    statusEl.innerText = 'Наведите камеру на штрихкод...';
+El.innerText = 'Наведите камеру на штрихкод...';
   }).catch(err => {
     statusEl.innerText = 'Ошибка камеры: ' + err;
   });
@@ -88,35 +14,24 @@ async function onScanSuccess(decodedText) {
   if (processing) return;
   processing = true;
   stopScanner();
-  const statusEl = document.getElementById('status');
-  statusEl.innerText = 'Код найден: ' + decodedText + '. Ищем товар...';
-  try {
-    const res = await fetch('https://world.openfoodfacts.org/api/v2/product/' + encodeURIComponent(decodedText) + '.json');
-    const json = await res.json();
-    let productName = 'Товар не найден в базе';
-    let allergens = 'нет данных';
-    let found = '0';
-    if (json && json.status === 1 && json.product) {
-      found = '1';
-      const p = json.product;
-      productName = p.product_name_ru || p.product_name || 'Без названия';
-      const tags = (p.allergens_tags || []).map(t => t.replace(/^en:/, ''));
-      allergens = tags.length ? tags.join(',') : 'не указаны';
-    }
-    const resultString = decodedText + '|' + found + '|' + productName + '|' + allergens;
-    statusEl.innerText = 'Готово! Возвращаем в приложение...';
-    sendToThunkable(resultString);
-  } catch (e) {
-    statusEl.innerText = 'Ошибка сети: ' + e.message;
-    sendToThunkable(decodedText + '|0|Ошибка сети|нет данных');
-  }
+  await fetchProductByCode(decodedText);
 }
 
 document.getElementById('startBtn').addEventListener('click', startScanner);
 document.getElementById('cancelBtn').addEventListener('click', () => {
-  stopScan
-  ner();
+  stopScanner();
   sendToThunkable('CANCEL');
+});
+
+document.getElementById('manualBtn').addEventListener('click', () => {
+  const input = document.getElementById('manualInput');
+  const code = input.value.trim();
+  if (!code) {
+    document.getElementById('status').innerText = 'Введите штрихкод цифрами';
+    return;
+  }
+  stopScanner();
+  fetchProductByCode(code);
 });
 </script>
 </body>
